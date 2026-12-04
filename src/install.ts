@@ -785,9 +785,16 @@ export async function updateFlagsYaml(): Promise<void> {
   console.log(chalk.yellow("⚠ Restart your MCP client (Claude Code/Gemini CLI) to reload flags."));
 }
 
+export function buildHookCommand(
+  hookPath: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const executable = platform === "win32" ? "python" : "python3";
+  return `${executable} "${hookPath}"`;
+}
+
 async function unregisterHookFromSettings(): Promise<boolean> {
   const settingsPath = path.join(os.homedir(), ".claude", "settings.json");
-  const hookPath = path.join(os.homedir(), ".claude", "hooks", "superflag.py");
 
   try {
     const settingsContent = await fs.readFile(settingsPath, 'utf-8');
@@ -797,7 +804,6 @@ async function unregisterHookFromSettings(): Promise<boolean> {
       return false; // No hooks to remove
     }
 
-    const hookCommand = `python "${hookPath}"`;
     const initialLength = settings.hooks.UserPromptSubmit.length;
 
     // Remove SuperFlag hook
@@ -843,7 +849,7 @@ async function registerHookInSettings(): Promise<boolean> {
     }
 
     // Check if hook already exists
-    const hookCommand = `python "${hookPath}"`;
+    const hookCommand = buildHookCommand(hookPath);
     const existingHook = settings.hooks.UserPromptSubmit.find((h: any) =>
       h.hooks && h.hooks.some((hook: any) => hook.command === hookCommand)
     );
@@ -852,14 +858,28 @@ async function registerHookInSettings(): Promise<boolean> {
       return false; // Already registered
     }
 
-    // Add hook (matching Python format exactly)
-    settings.hooks.UserPromptSubmit.push({
-      matcher: "",
-      hooks: [{
-        type: "command",
-        command: hookCommand
-      }]
-    });
+    // Upgrade legacy superflag.py hook command (e.g. `python "..."` on Linux/WSL)
+    let updatedExisting = false;
+    for (const entry of settings.hooks.UserPromptSubmit) {
+      if (!entry.hooks) continue;
+      for (const hook of entry.hooks) {
+        if (hook.command && hook.command.includes("superflag.py")) {
+          hook.command = hookCommand;
+          updatedExisting = true;
+        }
+      }
+    }
+
+    if (!updatedExisting) {
+      // Add hook (matching Python format exactly)
+      settings.hooks.UserPromptSubmit.push({
+        matcher: "",
+        hooks: [{
+          type: "command",
+          command: hookCommand
+        }]
+      });
+    }
 
     // Save settings
     await fs.writeFile(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
@@ -887,10 +907,16 @@ async function setupPythonHooks(): Promise<boolean> {
       try {
         const hookContent = await fs.readFile(sourceHookPath, 'utf-8');
         await fs.writeFile(hookPath, hookContent, "utf-8");
+        if (process.platform !== "win32") {
+          await fs.chmod(hookPath, 0o755);
+        }
         return true;
       } catch {
         // Fallback to simple hook if source file not found
         await fs.writeFile(hookPath, getPythonHookContent(), "utf-8");
+        if (process.platform !== "win32") {
+          await fs.chmod(hookPath, 0o755);
+        }
         return true;
       }
     }
