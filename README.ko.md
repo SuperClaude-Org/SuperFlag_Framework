@@ -6,7 +6,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
-[English README](README.md) · [변경 기록(영어)](CHANGELOG.md)
+[English README](README.md) · [변경 기록](CHANGELOG.ko.md)
 
 ```
 이 버그 고쳐 줘 --analyze --strict
@@ -174,7 +174,8 @@ superflag uninstall        # 지울 것을 고른다. 또는 uninstall cc | gemi
 
 - **플래그를 써도 달라지지 않을 때:** 도구를 다시 켜고 서버를 확인합니다(Claude Code는 `claude mcp list`).
 - **서버가 목록에 없을 때:** [설치](#설치)의 방법으로 직접 등록합니다.
-- **Claude Code의 훅이 조용할 때:** PyYAML이 있어야 하고, 훅은 `python` 명령으로 등록됩니다. `python3`만 있는 컴퓨터에서는 `~/.claude/settings.json`의 명령을 `python3`으로 바꿉니다.
+- **Claude Code의 훅이 조용할 때:** 훅을 실행하는 `python3`에 PyYAML이 있어야 합니다. 3.1.5까지는 `python`으로 등록했는데, `superflag install cc`를 다시 실행하면 고쳐집니다. 다른 Python을 쓰려면 `~/.claude/settings.json`의 명령을 바꿉니다. 다시 설치해도 그대로 남습니다.
+- **설정 파일에 문법 오류가 있다고 나올 때:** 쉼표가 하나 더 있거나 주석이 있는 경우가 많습니다. 파일은 그대로 있으니 고친 뒤 다시 설치합니다.
 
 ## 개발
 

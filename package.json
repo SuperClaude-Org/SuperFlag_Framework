@@ -1,6 +1,6 @@
 {
   "name": "@superclaude-org/superflag",
-  "version": "3.1.5",
+  "version": "3.1.6",
   "description": "SuperFlag - MCP-based flag system for AI assistants",
   "type": "module",
   "main": "dist/index.js",
@@ -37,7 +37,10 @@
     "hooks",
     "flags.yaml",
     "SUPERFLAG.md",
-    "README.md"
+    "README.md",
+    "README.ko.md",
+    "CHANGELOG.md",
+    "CHANGELOG.ko.md"
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",

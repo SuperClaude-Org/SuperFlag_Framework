@@ -174,7 +174,8 @@ To change what a flag says, edit `~/.superflag/flags.yaml`. Every platform reads
 
 - **A flag does nothing:** restart the assistant, then check the server (`claude mcp list` in Claude Code).
 - **The server is not listed:** register it by hand, see [Install](#install).
-- **The Claude Code hook stays silent:** it needs PyYAML and is registered with the command `python`. Where only `python3` exists, change the command in `~/.claude/settings.json` to `python3`.
+- **The Claude Code hook stays silent:** it needs PyYAML in the `python3` it runs with. Versions up to 3.1.5 registered it with `python`; `superflag install cc` corrects that. To use another Python, change the command in `~/.claude/settings.json`; installing again keeps it.
+- **The installer says that a settings file has a syntax error:** correct the file, often a comma too many or a comment, and install again. It was left unchanged.
 
 ## Development
 
