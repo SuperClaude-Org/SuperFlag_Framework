@@ -1,35 +1,121 @@
 # SuperFlag
 
-![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-F37435)
-![NPM](https://img.shields.io/badge/NPM-v3.1.4-CB3837)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6)
+**Loads the instructions an AI assistant needs, only when it needs them.** You add a flag such as `--analyze` to a request; the model fetches that flag's instructions through an MCP tool, and nothing else takes up its context.
 
-> **Note**: This project was inspired by the pioneering work in [SuperClaude Framework](https://github.com/SuperClaude-Org/SuperClaude_Framework) and [SuperGemini Framework](https://github.com/SuperClaude-Org/SuperGemini_Framework). Special thanks to [SuperClaude-Org](https://github.com/SuperClaude-Org) team members [@NomenAK](https://github.com/NomenAK) and [@mithun50](https://github.com/mithun50) whose work made this possible.
+[![npm](https://img.shields.io/npm/v/@superclaude-org/superflag)](https://www.npmjs.com/package/@superclaude-org/superflag)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6)
+[![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
-SuperFlag provides 21 contextual flags that guide AI assistant behavior through precise directives. It exposes an MCP stdio server for seamless integration with modern AI development tools.
+[한국어 README](README.ko.md) · [Changelog](CHANGELOG.md)
 
-## Quick Start
-
-```bash
-# Install globally
-npm install -g @superclaude-org/superflag
-
-# Interactive installation (choose platforms)
-superflag install
-
-# Direct installation for Claude Code
-superflag install cc
+```
+Fix this bug --analyze --strict
+Refactor this module --auto
 ```
 
-Then use flags in your AI assistant:
-- "Fix this bug --analyze --strict"
-- "Refactor --auto" (auto-select optimal flags)
-- "--save" (create handoff documentation)
-- "Run with 3 agents --team-3"
+## Why
 
-## 21 Available Flags
+Detailed instructions make an assistant better, up to a point. The longer they get, the more of them the model misses, and even a small request pays for all of them. SuperFlag keeps the instructions outside the conversation and brings in only those that fit the request.
 
-### Analysis & Optimization
+## Architecture
+
+<img src="docs/architecture-en.png" width="520" alt="The UserPromptSubmit hook finds a flag in the prompt and tells the LLM to call get_directives; the MCP server returns that flag's instructions from flags.yaml">
+
+| Part | What it does | Built with |
+|---|---|---|
+| MCP server | takes flag names, returns their instructions | TypeScript, MCP SDK, stdio |
+| `UserPromptSubmit` hook | finds flags in the prompt and points the model to the tool (Claude Code) | Python |
+| `SUPERFLAG.md` | the list the model always sees: each flag's name and one line | Markdown, referenced from `CLAUDE.md` / `GEMINI.md` |
+| `flags.yaml` | the full instructions of all 21 flags | YAML, in `~/.superflag/` |
+
+In Gemini CLI and Continue there is no hook: `SUPERFLAG.md`, or a rule in `config.yaml`, tells the model to call the tool.
+
+### How the design came about
+
+<img src="docs/steps-en.png" width="520" alt="From putting everything in, to picking with embedding search, to letting the LLM fetch it over MCP">
+
+- **Embedding search picked too eagerly.** The design before this one chose instructions by similarity to the prompt. It also brought in some that only sounded alike, and every user would have needed an embedding model.
+- **The model knows the conversation best**, so it chooses. It sees only names and one-line descriptions, and calls `get_directives` for the full text.
+- **The hook makes sure the tool is called.** When a flag is in the prompt, it adds a reminder to that prompt.
+- **Nothing is sent twice.** The server remembers which flags are active in the session and answers a repeat with a short note. `--reset` starts over.
+
+SuperFlag was first released on 12 September 2025, under the name Context Engine MCP. Agent Skills, announced by Anthropic on 16 October 2025, work along the same line: a name and a short description first, the full text when it is needed.
+
+## Install
+
+```bash
+npm install -g @superclaude-org/superflag
+superflag install          # choose the platforms
+```
+
+| Command | Platform | What it sets up |
+|---|---|---|
+| `superflag install cc` | Claude Code | `~/.claude/SUPERFLAG.md`, a reference in `CLAUDE.md`, the hook `~/.claude/hooks/superflag.py` |
+| `superflag install gemini` | Gemini CLI | `~/.gemini/SUPERFLAG.md`, a reference in `GEMINI.md`, the entry in `settings.json` |
+| `superflag install cn` | Continue | a rule in `~/.continue/config.yaml`, `~/.continue/mcpServers/superflag.yaml` |
+| `superflag install all` | all of them | |
+
+It registers the MCP server too. Restart the assistant afterwards. Needed: Node.js 18 or later and, for the Claude Code hook, Python 3 with PyYAML (`python3 -m pip install pyyaml`).
+
+<details>
+<summary>Register the MCP server by hand</summary>
+
+**Claude Code**
+
+```bash
+claude mcp add superflag npx @superclaude-org/superflag@latest -s user
+```
+
+**Gemini CLI** (`~/.gemini/settings.json`)
+
+```json
+{
+  "mcpServers": {
+    "superflag": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["@superclaude-org/superflag@latest"],
+      "env": {}
+    }
+  }
+}
+```
+
+**Continue** (`~/.continue/mcpServers/superflag.yaml`)
+
+```yaml
+name: SuperFlag
+command: npx
+args:
+  - '@superclaude-org/superflag@latest'
+env: {}
+```
+
+</details>
+
+## Use
+
+Write flags anywhere in a request.
+
+```
+Fix this bug --analyze --strict
+Write the docs --save --explain
+Optimize this function --performance --lean
+Build this with three agents --team-3 --todo
+```
+
+| You write | What happens |
+|---|---|
+| `--auto` | the model picks the flags |
+| `--auto --strict` | `--strict` applies, and the model may add others |
+| `--strict` | only `--strict` applies |
+| `--reset --todo` | the session's flags are cleared, then `--todo` is loaded |
+
+Use `--reset` when you switch to another task, or when the instructions are no longer in the conversation, for example after `/clear` or `/compact`.
+
+### The 21 flags
+
+#### Analysis & Optimization
 | Flag | Purpose |
 |------|---------|
 | `--analyze` | Multi-perspective evidence-based analysis with 3+ independent perspectives |
@@ -38,7 +124,7 @@ Then use flags in your AI assistant:
 | `--strict` | Zero-error transparent execution with verify-before-claim |
 | `--lean` | Minimal resource-efficient implementation eliminating waste |
 
-### Discovery & Documentation
+#### Discovery & Documentation
 | Flag | Purpose |
 |------|---------|
 | `--discover` | Research-first solution selection with 3+ alternatives comparison |
@@ -46,7 +132,7 @@ Then use flags in your AI assistant:
 | `--save` | Document development context for seamless continuation |
 | `--load` | Load and verify handoff context against git reality |
 
-### Workflow Management
+#### Workflow Management
 | Flag | Purpose |
 |------|---------|
 | `--team` | Multi-agent coordination with optional count (`--team-N`) |
@@ -55,345 +141,65 @@ Then use flags in your AI assistant:
 | `--seq` | Dependency-ordered sequential execution with checkpoints |
 | `--collab` | Evidence-anchored peer collaboration with quantitative validation |
 
-### Output Control
+#### Output Control
 | Flag | Purpose |
 |------|---------|
 | `--concise` | Precise professional content prioritizing accuracy over brevity |
 | `--git` | Anonymous atomic commits with ASCII-only WHY-focused messages |
 | `--readonly` | Analysis-only mode with absolute no-modification guarantee |
 
-### Execution Discipline
+#### Execution Discipline
 | Flag | Purpose |
 |------|---------|
 | `--integrity` | Verification-before-claim with evidence for every assertion |
 | `--evolve` | Monotonic forward improvement with regression prevention |
 
-### Meta Control
+#### Meta Control
 | Flag | Purpose |
 |------|---------|
 | `--reset` | Clear session and force fresh directives |
 | `--auto` | Grant autonomous flag selection authority |
 
-## Installation
-
-### Prerequisites
-- Node.js 16+
-- Target platform installed (Claude Code, Gemini CLI, or Continue)
-
-### Quick Setup (All Platforms)
-```bash
-# Install package globally
-npm install -g @superclaude-org/superflag
-
-# Interactive installation - choose your platforms
-superflag install
-```
-
-The interactive installer will:
-- Detect installed platforms
-- Let you select which ones to configure
-- **Automatically register MCP servers** for all platforms
-- Set up configuration files and flag detection
-
-### Platform-Specific Installation
-
-#### Claude Code
-```bash
-# Direct installation (MCP server auto-registered)
-superflag install cc
-
-# Verify connection
-claude mcp list
-```
-
-Creates:
-- `~/.claude/CLAUDE.md` - References @SUPERFLAG.md
-- `~/.claude/SUPERFLAG.md` - Flag instructions
-- `~/.claude/hooks/superflag.py` - Flag detection hook
-
-**Manual MCP Registration (if auto-registration fails):**
-```bash
-# Add MCP server manually
-claude mcp add superflag npx @superclaude-org/superflag@latest -s user
-
-# Or add to ~/.claude.json
-{
-  "mcpServers": {
-    "superflag": {
-      "command": "npx",
-      "args": ["@superclaude-org/superflag@latest"],
-      "env": {}
-    }
-  }
-}
-```
-
-#### Gemini CLI
-```bash
-# Direct installation (MCP server auto-registered)
-superflag install gemini
-```
-
-Creates:
-- `~/.gemini/GEMINI.md` - References @SUPERFLAG.md
-- `~/.gemini/SUPERFLAG.md` - Flag instructions
-
-**Manual MCP Registration (if auto-registration fails):**
-```json
-// Edit ~/.gemini/settings.json
-{
-  "mcpServers": {
-    "superflag": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["@superclaude-org/superflag@latest"],
-      "env": {}
-    }
-  }
-}
-```
-
-#### Continue (VS Code Extension)
-```bash
-# Direct installation (MCP server auto-registered)
-superflag install cn
-```
-
-Creates:
-- `~/.continue/config.yaml` - SuperFlag rules
-- `~/.continue/mcpServers/superflag.yaml` - MCP server configuration
-
-**Manual MCP Registration (if auto-registration fails):**
-```yaml
-# Create ~/.continue/mcpServers/superflag.yaml
-name: SuperFlag
-command: npx
-args:
-  - '@superclaude-org/superflag@latest'
-env: {}
-```
-
-### Batch Installation
-```bash
-# Install for all supported platforms
-superflag install all
-
-# Install for specific combinations
-superflag install cc gemini  # Claude Code + Gemini CLI
-superflag install cn         # Continue only
-```
-
-## Usage
-
-### Natural Language with Flags
-All platforms support using flags in natural conversation:
+## Update, change, remove
 
 ```bash
-# Auto mode - AI selects appropriate flags
-"Optimize this code --auto"
-
-# Specific flag combinations
-"--analyze --strict"       # Thorough analysis with zero-error enforcement
-"--save --explain"         # Create documentation with detailed explanations
-"--reset --todo"           # Reset session and start task tracking
-"--team-3 --todo"          # Multi-agent work with 3 agents + task tracking
-
-# Parametric flags
-"--team-5"                 # Spawn 5 role-specialized agents
-"--team"                   # Auto-determine team size from task complexity
+npm install -g @superclaude-org/superflag@latest
+superflag update           # bring ~/.superflag/flags.yaml up to date; the old file is kept as a .bak
+superflag uninstall        # choose what to remove; or: uninstall cc | gemini | cn | all
 ```
 
-### Platform-Specific Usage
+To change what a flag says, edit `~/.superflag/flags.yaml`. Every platform reads this one file. `superflag update` replaces it, so copy your changes back from the `.bak` file afterwards.
 
-#### Claude Code
-```bash
-# Direct chat with flags
-"Fix this bug --analyze --strict"
-"Create documentation --save --explain"
+## Troubleshooting
 
-# MCP tool access (advanced)
-get_directives(['--flag1', '--flag2'])
-```
-
-#### Gemini CLI
-```bash
-# Chat with flags
-"Refactor this code --auto --performance"
-
-# MCP server commands
-@superflag --analyze --todo
-```
-
-#### Continue (VS Code)
-```bash
-# In Continue chat
-"Optimize this function --performance --lean"
-
-# Use @ to access MCP tools
-@get_directives(['--strict', '--analyze'])
-```
-
-### Session Management
-- **Duplicate Detection**: Repeated flags show brief reminders instead of full directives
-- **Session Reset**: Use `--reset` when switching tasks or contexts
-- **Persistence**: Flag states persist through `/clear` or `/compact` - use `--reset` to reinitialize
-
-## The `--auto` Flag
-
-`--auto` enables intelligent flag selection:
-
-| Usage | Behavior |
-|-------|----------|
-| `--auto` only | AI selects complete flag set automatically |
-| `--auto --strict --analyze` | AI applies specified flags + may add others |
-| `--strict --analyze` | Only specified flags, no auto-selection |
-
-**Note**: Do not include `--auto` in direct `get_directives()` calls - it's for natural language use only.
-
-## Configuration Files
-
-### Claude Code
-```
-~/.claude/
-├── CLAUDE.md                    # References @SUPERFLAG.md
-├── SUPERFLAG.md                 # Flag instructions
-└── hooks/
-    └── superflag.py             # Flag detection hook
-```
-
-### Gemini CLI
-```
-~/.gemini/
-├── GEMINI.md                    # References @SUPERFLAG.md
-├── SUPERFLAG.md                 # Flag instructions
-└── settings.json                # MCP server configuration (auto-registered)
-```
-
-### Continue
-```
-~/.continue/
-├── config.yaml                  # SuperFlag rules and configuration
-└── mcpServers/
-    └── superflag.yaml           # MCP server settings (auto-registered)
-```
-
-### Shared Configuration
-```
-~/.superflag/
-└── flags.yaml                  # Flag definitions and directives (all platforms)
-```
+- **A flag does nothing:** restart the assistant, then check the server (`claude mcp list` in Claude Code).
+- **The server is not listed:** register it by hand, see [Install](#install).
+- **The Claude Code hook stays silent:** it needs PyYAML and is registered with the command `python`. Where only `python3` exists, change the command in `~/.claude/settings.json` to `python3`.
 
 ## Development
 
-### Local Development
 ```bash
-# Clone repository
 git clone https://github.com/SuperClaude-Org/SuperFlag_Framework.git
 cd SuperFlag_Framework
-
-# Install dependencies
 npm install
-
-# Build TypeScript
 npm run build
-
-# Test locally
 npm link
 superflag --version
 ```
 
-### Version Management
-Update version in `src/version.ts` - all other files sync automatically during build.
+| File | Holds |
+|---|---|
+| `src/server.ts` | the MCP server and `get_directives` |
+| `src/session.ts` | which flags are active in a session |
+| `src/directives.ts` | reading `flags.yaml` |
+| `src/install.ts` | install, update, uninstall |
+| `hooks/superflag.py` | the Claude Code hook |
+| `flags.yaml`, `SUPERFLAG.md` | the flags' instructions, and the list the model sees |
 
-### Project Structure
-- `flags.yaml` - All 21 flag definitions and directives (3-Layer architecture)
-- `SUPERFLAG.md` - Flag instructions installed to user config directories
-- `src/server.ts` - MCP stdio server
-- `src/install.ts` - Interactive installer/uninstaller
-- `src/directives.ts` - Flag parsing from flags.yaml
+## Thanks
 
-## Uninstallation
-
-### Interactive Uninstallation
-```bash
-# Interactive removal - choose platforms to remove
-superflag uninstall
-```
-
-### Platform-Specific Removal
-```bash
-# Remove from specific platforms
-superflag uninstall cc          # Claude Code only
-superflag uninstall gemini      # Gemini CLI only
-superflag uninstall cn          # Continue only
-superflag uninstall all         # All platforms
-```
-
-### Complete Removal
-```bash
-# Remove all configurations and package
-superflag uninstall all
-npm uninstall -g @superclaude-org/superflag
-```
-
-**Safety Features:**
-- Configuration files are backed up before removal
-- Interactive confirmation for each platform
-- Selective removal - keep other platforms intact
-
-## Troubleshooting
-
-### Common Issues
-
-**Auto-Registration Failed**
-If MCP server wasn't automatically registered during installation:
-
-```bash
-# For Claude Code
-claude mcp add superflag npx @superclaude-org/superflag@latest -s user
-
-# For Gemini CLI - manually edit ~/.gemini/settings.json
-{
-  "mcpServers": {
-    "superflag": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["@superclaude-org/superflag@latest"],
-      "env": {}
-    }
-  }
-}
-
-# For Continue - create ~/.continue/mcpServers/superflag.yaml
-name: SuperFlag
-command: npx
-args:
-  - '@superclaude-org/superflag@latest'
-env: {}
-```
-
-**MCP Connection Issues**
-```bash
-# Check server status (Claude Code)
-claude mcp list
-
-# Re-register if needed
-claude mcp remove superflag
-superflag install cc  # Auto-register again
-```
-
-**Flags Not Working**
-- Restart your AI platform after installation
-- Verify configuration files exist:
-  - Claude Code: `~/.claude/SUPERFLAG.md`
-  - Gemini CLI: `~/.gemini/SUPERFLAG.md`
-  - Continue: `~/.continue/config.yaml`
-- Check MCP server connection (platform-specific)
+SuperFlag grew out of the [SuperClaude Framework](https://github.com/SuperClaude-Org/SuperClaude_Framework) and the [SuperGemini Framework](https://github.com/SuperClaude-Org/SuperGemini_Framework). Special thanks to [@NomenAK](https://github.com/NomenAK) and [@mithun50](https://github.com/mithun50) of [SuperClaude-Org](https://github.com/SuperClaude-Org), whose work made this possible.
 
 ## License
 
 MIT
-
----
-
-**Need Help?** File issues at: [GitHub Repository](https://github.com/SuperClaude-Org/SuperFlag_Framework)
