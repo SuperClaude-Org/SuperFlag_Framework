@@ -273,12 +273,7 @@ async function installInteractive(platformNames: string[]): Promise<void> {
       });
 
       // Register hook in settings.json
-      const settingsResult = await registerHookInSettings();
-      tasks.push({
-        name: "Claude settings",
-        status: settingsResult ? "OK" : "SKIP",
-        detail: settingsResult ? "Hook registered" : "Already registered"
-      });
+      tasks.push(await registerHookInSettings());
     }
 
     // Register MCP server for all platforms
@@ -377,12 +372,7 @@ async function install(targetArg: string): Promise<void> {
       });
 
       // Register hook in settings.json
-      const settingsResult = await registerHookInSettings();
-      tasks.push({
-        name: "Claude settings",
-        status: settingsResult ? "OK" : "SKIP",
-        detail: settingsResult ? "Hook registered" : "Already registered"
-      });
+      tasks.push(await registerHookInSettings());
     }
 
     // Register MCP server for all platforms
@@ -620,17 +610,9 @@ async function installYamlPlatform(platform: Platform): Promise<InstallationTask
   await fs.mkdir(platform.configDir, { recursive: true });
 
   const configPath = path.join(platform.configDir, platform.mainFile);
-  let config: any = {};
-  let fileExists = false;
-
-  try {
-    const content = await fs.readFile(configPath, "utf-8");
-    config = yaml.load(content) || {};
-    fileExists = true;
-  } catch {
-    // File doesn't exist, create new config
-    config = {};
-  }
+  const fileExists = fsSync.existsSync(configPath);
+  // A file with nothing but comments in it loads as nothing
+  const config = await readConfig(configPath, (text) => yaml.load(text) ?? {});
 
   // Ensure rules array exists
   if (!config.rules) {
@@ -785,6 +767,31 @@ export async function updateFlagsYaml(): Promise<void> {
   console.log(chalk.yellow("⚠ Restart your MCP client (Claude Code/Gemini CLI) to reload flags."));
 }
 
+// The user's own settings file. Only a missing or empty one is started new: one that cannot be read (a comma too many,
+// a comment) stays as it is, and the installer says so.
+async function readConfig(filePath: string, parse: (text: string) => unknown = JSON.parse): Promise<any> {
+  let text: string;
+  try {
+    text = await fs.readFile(filePath, "utf-8");
+  } catch (error: any) {
+    if (error.code === "ENOENT") return {};
+    throw error;
+  }
+  text = text.replace(/^\uFEFF/, "");
+  if (!text.trim()) return {};
+
+  let config: unknown;
+  try {
+    config = parse(text);
+  } catch {
+    config = undefined;
+  }
+  if (typeof config !== "object" || config === null || Array.isArray(config)) {
+    throw new Error(`${filePath} has a syntax error. It was left unchanged: correct it and install again`);
+  }
+  return config;
+}
+
 export function buildHookCommand(
   hookPath: string,
   platform: NodeJS.Platform = process.platform
@@ -825,67 +832,43 @@ async function unregisterHookFromSettings(): Promise<boolean> {
   }
 }
 
-async function registerHookInSettings(): Promise<boolean> {
+async function registerHookInSettings(): Promise<InstallationTask> {
   const settingsPath = path.join(os.homedir(), ".claude", "settings.json");
   const hookPath = path.join(os.homedir(), ".claude", "hooks", "superflag.py");
+  const hookCommand = buildHookCommand(hookPath);
+  const oldCommand = `python "${hookPath}"`; // up to 3.1.5, on every platform
+  const name = "Claude settings";
 
   try {
-    // Read existing settings or create new
-    let settings: any = {};
-    try {
-      const settingsContent = await fs.readFile(settingsPath, 'utf-8');
-      settings = JSON.parse(settingsContent);
-    } catch {
-      // Create new settings if doesn't exist
-      settings = { hooks: { UserPromptSubmit: [] } };
+    const settings = await readConfig(settingsPath);
+    settings.hooks ??= {};
+    settings.hooks.UserPromptSubmit ??= [];
+
+    const entries: any[] = settings.hooks.UserPromptSubmit;
+    const ours = entries
+      .flatMap((entry) => entry.hooks ?? [])
+      .filter((hook) => hook.command?.includes("superflag.py"));
+    const old = ours.filter((hook) => hook.command === oldCommand && oldCommand !== hookCommand);
+
+    if (ours.length > 0 && old.length === 0) {
+      // Also when the user has chosen another Python for it, such as one in a virtual environment
+      return { name, status: "SKIP", detail: "Already registered" };
     }
 
-    // Ensure hooks structure exists
-    if (!settings.hooks) {
-      settings.hooks = {};
-    }
-    if (!settings.hooks.UserPromptSubmit) {
-      settings.hooks.UserPromptSubmit = [];
-    }
-
-    // Check if hook already exists
-    const hookCommand = buildHookCommand(hookPath);
-    const existingHook = settings.hooks.UserPromptSubmit.find((h: any) =>
-      h.hooks && h.hooks.some((hook: any) => hook.command === hookCommand)
-    );
-
-    if (existingHook) {
-      return false; // Already registered
+    if (ours.length === 0) {
+      entries.push({ matcher: "", hooks: [{ type: "command", command: hookCommand }] });
+    } else if (ours.length === old.length) {
+      for (const hook of old) hook.command = hookCommand;
+    } else {
+      // A working one is there as well: only the old one goes
+      for (const entry of entries) entry.hooks = entry.hooks?.filter((hook: any) => !old.includes(hook));
+      settings.hooks.UserPromptSubmit = entries.filter((entry) => !entry.hooks || entry.hooks.length > 0);
     }
 
-    // Upgrade legacy superflag.py hook command (e.g. `python "..."` on Linux/WSL)
-    let updatedExisting = false;
-    for (const entry of settings.hooks.UserPromptSubmit) {
-      if (!entry.hooks) continue;
-      for (const hook of entry.hooks) {
-        if (hook.command && hook.command.includes("superflag.py")) {
-          hook.command = hookCommand;
-          updatedExisting = true;
-        }
-      }
-    }
-
-    if (!updatedExisting) {
-      // Add hook (matching Python format exactly)
-      settings.hooks.UserPromptSubmit.push({
-        matcher: "",
-        hooks: [{
-          type: "command",
-          command: hookCommand
-        }]
-      });
-    }
-
-    // Save settings
-    await fs.writeFile(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
-    return true;
+    await fs.writeFile(settingsPath, JSON.stringify(settings, null, 2), "utf-8");
+    return { name, status: "OK", detail: ours.length === 0 ? "Hook registered" : "Hook updated" };
   } catch (error) {
-    return false;
+    return { name, status: "FAIL", detail: error instanceof Error ? error.message : "Unknown error" };
   }
 }
 
@@ -1076,16 +1059,7 @@ async function registerClaudeCodeMcp(): Promise<InstallationTask> {
   const configPath = path.join(os.homedir(), ".claude.json");
 
   try {
-    let config: any = {};
-
-    // Read existing config
-    try {
-      const content = await fs.readFile(configPath, "utf-8");
-      config = JSON.parse(content);
-    } catch {
-      // File doesn't exist, create new config
-      config = {};
-    }
+    const config = await readConfig(configPath);
 
     // Ensure mcpServers section exists
     if (!config.mcpServers) {
@@ -1157,16 +1131,7 @@ async function registerGeminiMcp(): Promise<InstallationTask> {
     // Ensure directory exists
     await fs.mkdir(path.dirname(configPath), { recursive: true });
 
-    let config: any = {};
-
-    // Read existing config
-    try {
-      const content = await fs.readFile(configPath, "utf-8");
-      config = JSON.parse(content);
-    } catch {
-      // File doesn't exist, create new config
-      config = {};
-    }
+    const config = await readConfig(configPath);
 
     // Ensure mcpServers section exists
     if (!config.mcpServers) {

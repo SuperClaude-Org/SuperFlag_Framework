@@ -12,11 +12,11 @@
     "build": "tsc && node update-version.js",
     "watch": "tsc --watch",
     "prepare": "npm run build",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run build && node --test tests/install.test.mjs"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SuperClaude-Org/superflag.git"
+    "url": "git+https://github.com/SuperClaude-Org/SuperFlag_Framework.git"
   },
   "keywords": [
     "mcp",
@@ -29,9 +29,9 @@
   "author": "SuperClaude-Org",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/SuperClaude-Org/superflag/issues"
+    "url": "https://github.com/SuperClaude-Org/SuperFlag_Framework/issues"
   },
-  "homepage": "https://github.com/SuperClaude-Org/superflag#readme",
+  "homepage": "https://github.com/SuperClaude-Org/SuperFlag_Framework#readme",
   "files": [
     "dist",
     "hooks",
@@ -55,6 +55,6 @@
     "typescript": "^5.3.3"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   }
 }
